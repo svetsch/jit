@@ -513,4 +513,42 @@ class RepoTest {
         String diff = repo.commitDiff(history.get(1).commit(), history.get(1).change());
         assertTrue(diff.contains("+content"));
     }
+
+    @Test
+    void conflictsFromStashPopAreReportedWithoutOperationInProgress() throws Exception {
+        write("f.txt", "base\n");
+        commitAll("base");
+        write("f.txt", "stashed\n");
+        repo.stash("wip", false, false);
+        write("f.txt", "committed\n");
+        commitAll("change");
+        assertThrows(GitException.class, () -> repo.stashApply(repo.stashes().get(0), true));
+
+        // no MERGE_HEAD: nothing is "in progress", yet the file is unmerged and blocks git
+        assertEquals(Repo.State.NONE, repo.state());
+        StatusEntry e = entry("f.txt");
+        assertTrue(e.isConflict());
+        assertEquals("both modified", e.conflictKind());
+        assertEquals(List.of("f.txt"), repo.withConflictMarkers(List.of(e)));
+        assertThrows(GitException.class, () -> repo.stash("again", false, false));
+
+        write("f.txt", "resolved\n");
+        assertTrue(repo.withConflictMarkers(List.of(e)).isEmpty());
+        repo.stage(List.of(e));
+        assertFalse(entry("f.txt").isConflict());
+    }
+
+    @Test
+    void conflictMarkersNeedAllThreeLinesInOrder(@TempDir Path tmp) throws Exception {
+        Path f = tmp.resolve("x");
+        Files.writeString(f, "a\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> branch\nb\n");
+        assertTrue(Repo.hasConflictMarkers(f));
+        Files.writeString(f, "<<<<<<< HEAD\r\nmine\r\n||||||| base\r\nold\r\n=======\r\nx\r\n>>>>>>> b");
+        assertTrue(Repo.hasConflictMarkers(f));
+        Files.writeString(f, "Title\n=======\ntext\n>>>>>>> quoted\n");
+        assertFalse(Repo.hasConflictMarkers(f));
+        Files.writeString(f, "<<<<<<\n======\n>>>>>>\n");
+        assertFalse(Repo.hasConflictMarkers(f));
+        assertFalse(Repo.hasConflictMarkers(tmp.resolve("missing")));
+    }
 }
