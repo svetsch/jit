@@ -54,6 +54,7 @@ import jit.ui.RepositoryView;
 import jit.ui.Settings;
 import jit.ui.Theme;
 import jit.ui.Ui;
+import jit.ui.UpdateDialog;
 import jit.ui.WelcomeView;
 
 /** Main window: menu bar and one tab per repository. */
@@ -63,8 +64,18 @@ public final class JitApp extends Application {
     private final TabPane tabs = new TabPane();
     private long ownWindowLeftAt;
 
+    /** Set when Jit closes to install an update: the JVM must end even if a background thread is still busy. */
+    private static volatile boolean exitForUpdate;
+
     public static void main(String[] args) {
+        // reach GitHub (Help > Check for Updates) through the proxy configured in the operating system
+        if (System.getProperty("java.net.useSystemProxies") == null) {
+            System.setProperty("java.net.useSystemProxies", "true");
+        }
         launch(args);
+        if (exitForUpdate) {
+            System.exit(0);
+        }
     }
 
     @Override
@@ -349,7 +360,15 @@ public final class JitApp extends Application {
                 }));
 
         Menu help = new Menu("Help");
-        help.getItems().add(item("About Jit", null, () -> AboutDialog.show(stage, AppIcon.image(128))));
+        help.getItems().addAll(
+                item("Check for Updates…", null, () -> UpdateDialog.check(stage, () -> {
+                    // the updater waits for this process to end before it replaces the files
+                    saveState();
+                    exitForUpdate = true;
+                    Platform.exit();
+                })),
+                new SeparatorMenuItem(),
+                item("About Jit", null, () -> AboutDialog.show(stage, AppIcon.image(128))));
 
         MenuBar bar = new MenuBar(file, repository, view, help);
         bar.getStyleClass().add("app-menu");

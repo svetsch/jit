@@ -27,7 +27,7 @@
         <jpackage.extra.args></jpackage.extra.args>
         <!-- set by the OS profiles below: the launcher icon (.ico on Windows, .png on Linux) -->
         <jpackage.icon.args></jpackage.icon.args>
-        <native.modules>java.base,java.datatransfer,java.desktop,java.logging,java.management,java.naming,java.prefs,java.scripting,java.xml,jdk.charsets,jdk.unsupported,jdk.zipfs</native.modules>
+        <native.modules>java.base,java.datatransfer,java.desktop,java.logging,java.management,java.naming,java.net.http,java.prefs,java.scripting,java.xml,jdk.charsets,jdk.unsupported,jdk.zipfs</native.modules>
     </properties>
 
     <dependencies>

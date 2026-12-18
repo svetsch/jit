@@ -70,6 +70,14 @@ command line — and every command it runs is visible in the **Git Command Histo
   Filter, hide read-only queries, copy the command, open a terminal in the repository to run it yourself.
 - *Help → About* shows the version and the git commit Jit was built from.
 
+**Updates**
+- *Help → Check for Updates* compares the running version with the latest
+  [GitHub release](https://github.com/svetsch/jit/releases) and shows its notes. *Update and Restart* downloads the
+  package for your platform, closes Jit, replaces the installation folder (keeping a portable `jit.properties`) and
+  starts the new version. A Windows copy in the local application data or Program Files folder is treated as an
+  MSI install and upgraded with the release's `.msi`. Copies started from a jar or `mvn javafx:run` cannot update
+  themselves and get a link to the release page instead.
+
 ## Requirements
 
 - JDK 21 and Maven 3.9 to build (OpenJFX comes from Maven Central).
@@ -173,6 +181,7 @@ specific file.
 | `jit.graph` | commit graph lane layout |
 | `jit.hosting` | GitHub / GitLab / Bitbucket / Azure DevOps URL builder |
 | `jit.settings` | settings stores: Java preferences (registry) or properties file |
+| `jit.update` | GitHub release lookup, download and self-update of the native installation |
 | `jit.ui` | JavaFX views, dialogs, themes |
 
 The git layer is covered by integration tests against a real git (staging lines and hunks, CRLF files, stashes,
