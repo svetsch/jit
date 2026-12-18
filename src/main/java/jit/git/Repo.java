@@ -601,6 +601,56 @@ public final class Repo {
         git.exec("add", "--", e.path());
     }
 
+    /** Paths of the given files whose working copy still contains conflict markers. */
+    public List<String> withConflictMarkers(Collection<StatusEntry> entries) {
+        List<String> found = new ArrayList<>();
+        for (StatusEntry e : entries) {
+            if (hasConflictMarkers(root.resolve(e.path()))) {
+                found.add(e.path());
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Whether a file contains a block of conflict markers git leaves in a conflicted file: a line starting with
+     * {@code <<<<<<<}, later one starting with {@code =======} and later one starting with {@code >>>>>>>}.
+     */
+    static boolean hasConflictMarkers(Path file) {
+        if (!Files.isRegularFile(file)) {
+            return false;
+        }
+        try {
+            byte[] bytes = Files.readAllBytes(file);
+            int stage = 0;
+            int start = 0;
+            for (int i = 0; i <= bytes.length; i++) {
+                if (i == bytes.length || bytes[i] == '\n') {
+                    if (i - start >= 7) {
+                        byte c = bytes[start];
+                        boolean run = true;
+                        for (int k = start + 1; k < start + 7; k++) {
+                            run &= bytes[k] == c;
+                        }
+                        if (run) {
+                            if (c == '<') {
+                                stage = 1;
+                            } else if (c == '=' && stage == 1) {
+                                stage = 2;
+                            } else if (c == '>' && stage == 2) {
+                                return true;
+                            }
+                        }
+                    }
+                    start = i + 1;
+                }
+            }
+            return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /**
      * Options of {@link #commit(String, CommitOptions)}.
      *

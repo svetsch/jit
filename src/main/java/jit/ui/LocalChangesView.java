@@ -296,9 +296,15 @@ public final class LocalChangesView extends SplitPane {
         stageAll.setDisable(u.isEmpty());
         unstageAll.setDisable(s.isEmpty());
 
+        long conflicts = newEntries.stream().filter(StatusEntry::isConflict).count();
         if (newState != Repo.State.NONE) {
             stateLabel.setText(newState.label + ". Resolve conflicts, stage the files and commit"
                     + (newState == Repo.State.MERGING ? "." : " (or use Continue in the banner above)."));
+            stateLabel.setVisible(true);
+            stateLabel.setManaged(true);
+        } else if (conflicts > 0) {
+            stateLabel.setText((conflicts == 1 ? "1 file has" : conflicts + " files have")
+                    + " unresolved conflicts. Resolve them and choose Mark as Resolved before committing.");
             stateLabel.setVisible(true);
             stateLabel.setManaged(true);
         } else {
@@ -423,6 +429,11 @@ public final class LocalChangesView extends SplitPane {
                 Dialogs.info(rv.window(), "Nothing to commit", "There are no local changes to commit.");
                 return;
             }
+            if (entries.stream().anyMatch(StatusEntry::isConflict)) {
+                Dialogs.info(rv.window(), "Unresolved conflicts", "Some files still have unresolved conflicts. "
+                        + "Resolve them and choose Mark as Resolved, then stage the changes to commit.");
+                return;
+            }
             if (!Dialogs.confirm(rv.window(), "Commit", "No changes are staged. Stage all changes and commit them?",
                     "Stage All and Commit")) {
                 return;
@@ -464,9 +475,27 @@ public final class LocalChangesView extends SplitPane {
 
     private void stage(List<StatusEntry> list) {
         List<StatusEntry> copy = new ArrayList<>(list);
-        if (!copy.isEmpty()) {
-            rv.run("Stage", p -> rv.repo().stage(copy));
+        if (copy.isEmpty()) {
+            return;
         }
+        List<StatusEntry> conflicted = copy.stream().filter(StatusEntry::isConflict).toList();
+        if (conflicted.isEmpty()) {
+            rv.run("Stage", p -> rv.repo().stage(copy));
+            return;
+        }
+        // marking a file as resolved while it still holds <<<<<<< markers would commit them
+        rv.read(() -> rv.repo().withConflictMarkers(conflicted), marked -> {
+            if (!marked.isEmpty() && !Dialogs.confirm(rv.window(), "Mark as Resolved",
+                    (marked.size() == 1 ? marked.get(0) + " still contains" : marked.size()
+                            + " files still contain") + " conflict markers (<<<<<<< / ======= / >>>>>>>):\n\n"
+                            + String.join("\n", marked.subList(0, Math.min(marked.size(), 20)))
+                            + (marked.size() > 20 ? "\n…" : "")
+                            + "\n\nMark as resolved anyway? The markers would be committed as they are.",
+                    "Mark as Resolved")) {
+                return;
+            }
+            rv.run(conflicted.size() == copy.size() ? "Mark as resolved" : "Stage", p -> rv.repo().stage(copy));
+        });
     }
 
     private void unstage(List<StatusEntry> list) {

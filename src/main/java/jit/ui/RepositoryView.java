@@ -19,6 +19,8 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 import javafx.application.Platform;
+import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -34,6 +36,7 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -91,6 +94,10 @@ public final class RepositoryView extends BorderPane {
     private final ProgressIndicator spinner = new ProgressIndicator();
     private final HBox banner = new HBox(10);
     private final Label bannerText = Ui.label("", "banner-text");
+    private final IntegerProperty bannerConflicts = new SimpleIntegerProperty();
+    private Button bannerContinue;
+    private Button bannerSkip;
+    private Button bannerAbort;
     private final HBox undoBar = new HBox(10);
     private final Label undoText = Ui.label("", "banner-text");
     private String undoTarget;
@@ -282,18 +289,98 @@ public final class RepositoryView extends BorderPane {
     }
 
     private void buildBanner() {
-        Button cont = Ui.smallButton("Continue", Icons.CHECK, () -> continueOrAbort(false));
-        Button skip = Ui.smallButton("Skip Commit", null, () -> run("Skip commit", p -> repo.skipRebaseCommit()));
-        Button abort = Ui.smallButton("Abort", Icons.CLOSE, () -> continueOrAbort(true));
-        abort.getStyleClass().add("danger");
-        skip.visibleProperty().bind(bannerText.textProperty().map(t -> t.startsWith("Rebase")
-                || t.startsWith("Applying")));
-        skip.managedProperty().bind(skip.visibleProperty());
-        banner.getChildren().addAll(Icons.icon(Icons.WARNING, 16, "warning"), bannerText, Ui.spacer(), cont, skip, abort);
+        Button show = Ui.smallButton("Show Conflicts", Icons.WARNING, this::showLocalChanges);
+        bannerContinue = Ui.smallButton("Continue", Icons.CHECK, () -> continueOrAbort(false));
+        bannerSkip = Ui.smallButton("Skip Commit", null, () -> run("Skip commit", p -> repo.skipRebaseCommit()));
+        bannerAbort = Ui.smallButton("Abort", Icons.CLOSE, () -> continueOrAbort(true));
+        bannerAbort.getStyleClass().add("danger");
+        show.visibleProperty().bind(bannerConflicts.greaterThan(0));
+        for (Button b : List.of(show, bannerContinue, bannerSkip, bannerAbort)) {
+            b.managedProperty().bind(b.visibleProperty());
+        }
+        bannerText.setWrapText(true);
+        bannerText.setMinWidth(0);
+        HBox.setHgrow(bannerText, Priority.SOMETIMES);
+        banner.getChildren().addAll(Icons.icon(Icons.WARNING, 16, "warning"), bannerText, Ui.spacer(), show,
+                bannerContinue, bannerSkip, bannerAbort);
         banner.setAlignment(Pos.CENTER_LEFT);
         banner.getStyleClass().add("state-banner");
         banner.setVisible(false);
         banner.setManaged(false);
+    }
+
+    /**
+     * Shows the operation in progress and the files that still have conflicts. Conflicts can also exist with no
+     * operation in progress (after a stash apply or pop, a pull with autostash or a checkout with merge): git
+     * then refuses most commands ("needs merge", "could not write index") until they are resolved.
+     */
+    private void updateBanner() {
+        List<StatusEntry> conflicts = status.stream().filter(StatusEntry::isConflict).toList();
+        bannerConflicts.set(conflicts.size());
+        boolean operation = state != Repo.State.NONE;
+        if (!operation && conflicts.isEmpty()) {
+            banner.setVisible(false);
+            banner.setManaged(false);
+            return;
+        }
+        String files = conflictSummary(conflicts, 3);
+        String text;
+        if (operation) {
+            text = state.label + (conflicts.isEmpty() ? "" : " — unresolved conflicts in " + files);
+        } else {
+            text = "Unresolved conflicts in " + files + ". Git cannot commit, stash, switch branches or merge "
+                    + "until they are resolved and marked as resolved.";
+        }
+        bannerText.setText(text);
+        bannerText.setTooltip(conflicts.isEmpty() ? null : new Tooltip(conflictList(conflicts)));
+        bannerContinue.setVisible(operation);
+        bannerAbort.setVisible(operation);
+        bannerSkip.setVisible(state == Repo.State.REBASING || state == Repo.State.APPLYING_PATCHES);
+        banner.setVisible(true);
+        banner.setManaged(true);
+    }
+
+    /** "a.txt", "a.txt and b.txt" or "a.txt, b.txt and 3 more files". */
+    static String conflictSummary(List<StatusEntry> conflicts, int max) {
+        int n = conflicts.size();
+        if (n == 0) {
+            return "no files";
+        }
+        List<String> names = conflicts.stream().limit(n > max ? max - 1 : n).map(StatusEntry::path).toList();
+        if (n == 1) {
+            return names.get(0);
+        }
+        String head = String.join(", ", names.subList(0, n > max ? names.size() : names.size() - 1));
+        String tail = n > max ? (n - names.size()) + " more files" : names.get(names.size() - 1);
+        return head + " and " + tail;
+    }
+
+    /** Explains which files are conflicted and how to resolve them. */
+    static String conflictHelp(List<StatusEntry> conflicts) {
+        return (conflicts.size() == 1 ? "This file has" : "These " + conflicts.size() + " files have")
+                + " unresolved merge conflicts:\n\n" + conflictList(conflicts) + "\n\n"
+                + "Git refuses most commands until they are resolved. Edit each file to remove the "
+                + "<<<<<<< / ======= / >>>>>>> markers (or use Resolve Using Mine / Theirs), then choose "
+                + "Mark as Resolved in Local Changes.";
+    }
+
+    /** One line per conflicted file: "path (both modified)". */
+    static String conflictList(List<StatusEntry> conflicts) {
+        StringBuilder sb = new StringBuilder();
+        int shown = conflicts.size() > 20 ? 19 : conflicts.size();
+        for (StatusEntry e : conflicts.subList(0, shown)) {
+            if (!sb.isEmpty()) {
+                sb.append('\n');
+            }
+            sb.append(e.path());
+            if (e.conflictKind() != null) {
+                sb.append("  (").append(e.conflictKind()).append(')');
+            }
+        }
+        if (shown < conflicts.size()) {
+            sb.append("\n… and ").append(conflicts.size() - shown).append(" more files");
+        }
+        return sb.toString();
     }
 
     private void buildUndoBar() {
@@ -525,18 +612,28 @@ public final class RepositoryView extends BorderPane {
                     return;
                 }
                 Repo.State after;
+                List<StatusEntry> conflicts;
                 try {
                     after = repo.state();
+                    conflicts = repo.status().stream().filter(StatusEntry::isConflict).toList();
                 } catch (Exception e) {
                     after = Repo.State.NONE;
+                    conflicts = List.of();
                 }
                 Repo.State finalState = after;
+                List<StatusEntry> finalConflicts = conflicts;
                 Platform.runLater(() -> {
                     setBusy(-1);
                     status(title + " failed");
                     refresh(false);
                     String msg = ex.getMessage() == null ? "" : ex.getMessage();
-                    if (finalState != Repo.State.NONE) {
+                    if (!finalConflicts.isEmpty()) {
+                        Dialogs.error(window(), title + (finalState != Repo.State.NONE
+                                        ? " stopped — conflicts need to be resolved"
+                                        : " failed — unresolved conflicts"),
+                                conflictHelp(finalConflicts) + "\n\nGit said:\n" + msg.strip());
+                        showLocalChanges();
+                    } else if (finalState != Repo.State.NONE) {
                         Dialogs.error(window(), title + " stopped — conflicts need to be resolved", ex.getMessage());
                         showLocalChanges();
                     } else if (msg.contains("Please tell me who you are") || msg.contains("empty ident")) {
@@ -1412,14 +1509,7 @@ public final class RepositoryView extends BorderPane {
                 : headHash != null ? "detached at " + headHash.substring(0, 7) : "no commits yet");
         HostedRepo hostedRepo = hosted();
         hostingButton.setText(hostedRepo == null ? "Remote" : hostedRepo.provider.title);
-        if (state != Repo.State.NONE) {
-            bannerText.setText(state.label);
-            banner.setVisible(true);
-            banner.setManaged(true);
-        } else {
-            banner.setVisible(false);
-            banner.setManaged(false);
-        }
+        updateBanner();
         if (!loadedOnce) {
             loadedOnce = true;
             history.selectFirstCommit();

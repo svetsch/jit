@@ -21,7 +21,9 @@ command line — and every command it runs is visible in the **Git Command Histo
 **Local changes**
 - Unstaged / staged lists; stage, unstage and discard files, **hunks or individual lines**.
 - Conflict resolution (mine / theirs / mark resolved) and a banner to **continue, skip or abort** a merge, rebase,
-  cherry-pick or revert.
+  cherry-pick or revert. The banner also lists **unresolved conflicts left without an operation in progress** (after
+  a stash apply / pop or a pull with autostash), failed commands explain which files block git, and marking a file
+  as resolved warns when it still contains `<<<<<<<` markers.
 - Commit with subject + description, **recent messages** to reuse, and **options**: amend, amend keeping the
   message, reset author, sign-off, skip hooks, allow empty, push after commit. `Ctrl+Enter` commits.
 
